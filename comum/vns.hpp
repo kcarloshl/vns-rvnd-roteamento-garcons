@@ -73,7 +73,9 @@ inline Solucao shaking(const Instancia& I, const Solucao& s, int k, bool manterN
     return atual;
 }
 
-inline Solucao rvnd(const Instancia& I, Solucao s, VersaoProblema versao, const vector<double>& pesos) {
+// Se "cron" for informado, o RVND para assim que o tempo limite "tMax" for atingido,
+// devolvendo a solucao corrente (sempre viavel). Assim o limite de tempo do VNS e respeitado.
+inline Solucao rvnd(const Instancia& I, Solucao s, VersaoProblema versao, const vector<double>& pesos, const Cronometro* cron = nullptr, double tMax = 1e18) {
     vector<TipoVizinhanca> lv = {
         TipoVizinhanca::TROCA_1_1,
         TipoVizinhanca::TROCA_1_2,
@@ -85,6 +87,9 @@ inline Solucao rvnd(const Instancia& I, Solucao s, VersaoProblema versao, const 
     };
 
     while (!lv.empty()) {
+        if (cron != nullptr && cron->segundos() >= tMax) {
+            break;
+        }
         int idxSorteado = sortearInteiro(0, static_cast<int>(lv.size()) - 1);
         TipoVizinhanca viz = lv[idxSorteado];
 
@@ -124,7 +129,7 @@ inline ResultadoVNS executarVNS(const Instancia& I, int kMax, double tMax, Versa
     auto pesos = calcularPesosPrioridade(I, alpha);
 
     Solucao s = vizinhoMaisProximo(I, manterK);
-    s = rvnd(I, std::move(s), versao, pesos);
+    s = rvnd(I, std::move(s), versao, pesos, &cronometro, tMax);
 
     double custoAtual = avaliarCusto(I, s, versao, pesos);
     ResultadoVNS res;
@@ -137,7 +142,7 @@ inline ResultadoVNS executarVNS(const Instancia& I, int kMax, double tMax, Versa
         int k = 1;
         while (k <= kMax && cronometro.segundos() < tMax) {
             Solucao sLinha = shaking(I, s, k, manterK);
-            Solucao sDuasLinhas = rvnd(I, std::move(sLinha), versao, pesos);
+            Solucao sDuasLinhas = rvnd(I, std::move(sLinha), versao, pesos, &cronometro, tMax);
             double custoCand = avaliarCusto(I, sDuasLinhas, versao, pesos);
 
             if (custoCand < custoAtual - 1e-9) {

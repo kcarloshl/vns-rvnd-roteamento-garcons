@@ -1,14 +1,80 @@
+// Uso: ./experimentos [pasta_instancias] [tMax_s] [numSementes] [filtro_nome]
+//  ex.: ./experimentos instancias/ 10 10          (experimento completo do artigo)
+//       ./experimentos instancias/ 1 2 A-n32      (teste rapido em uma instancia)
 #include <iostream>
 #include <fstream>
 #include <vector>
 #include <string>
 #include <iomanip>
+#include <algorithm>
 #include "comum/vns.hpp"
 
 using namespace std;
 
-int main() {
-    string pastaSetA = "instancias/"; // ajuste para o caminho dos arquivos .vrp do Set A
+struct ResumoVersao {
+    double melhor = 1e18;
+    double soma = 0.0;
+    double somaTempoMelhor = 0.0;
+    double tempoTotalMax = 0.0;
+    int rotasMax = 0;
+    int execucoesAcimaK = 0;
+    Solucao melhorSol;
+};
+
+static ResumoVersao rodarVersao(const Instancia& I, VersaoProblema versao, const string& nomeVersao,
+                                int kMax, double tMax, int numSementes, double alpha, ofstream& csvExec) {
+    ResumoVersao R;
+    for (int sem = 1; sem <= numSementes; sem++) {
+        definirSemente(static_cast<unsigned int>(sem));
+        ResultadoVNS r = executarVNS(I, kMax, tMax, versao, alpha);
+
+        string erro = verificarViabilidade(I, r.melhorSolucao);
+        if (!erro.empty()) {
+            cerr << "[ERRO " << nomeVersao << "] " << I.nome << " semente=" << sem << ": " << erro << "\n";
+        }
+
+        int rotas = contarRotasUsadas(r.melhorSolucao);
+        if (I.numGarcons > 0 && rotas > I.numGarcons) {
+            R.execucoesAcimaK++;
+            cerr << "[AVISO " << nomeVersao << "] " << I.nome << " semente=" << sem
+                 << ": " << rotas << " rotas > K=" << I.numGarcons << "\n";
+        }
+
+        R.rotasMax = max(R.rotasMax, rotas);
+        R.soma += r.melhorCusto;
+        R.somaTempoMelhor += r.tempoMelhorSolucao;
+        R.tempoTotalMax = max(R.tempoTotalMax, r.tempoTotal);
+        if (r.melhorCusto < R.melhor) {
+            R.melhor = r.melhorCusto;
+            R.melhorSol = r.melhorSolucao;
+        }
+
+        csvExec << nomeVersao << ";" << I.nome << ";" << sem << ";" << r.melhorCusto << ";"
+                << r.tempoMelhorSolucao << ";" << r.tempoTotal << ";" << rotas << "\n";
+    }
+    return R;
+}
+
+static void gravarSolucao(ofstream& out, const string& rotulo, const Instancia& I, const Solucao& s) {
+    out << rotulo << " " << I.nome << " (K=" << I.numGarcons << ", rotas=" << contarRotasUsadas(s) << ")\n";
+    for (size_t r = 0; r < s.rotas.size(); r++) {
+        if (s.rotas[r].empty()) {
+            continue;
+        }
+        out << "  rota " << r + 1 << " (carga " << cargaRota(I, s.rotas[r]) << "/" << I.capacidade << "): 0";
+        for (int mesa : s.rotas[r]) {
+            out << " " << mesa;
+        }
+        out << " 0\n";
+    }
+}
+
+int main(int argc, char* argv[]) {
+    string pastaSetA = (argc > 1) ? argv[1] : "instancias/";
+    double tMax = (argc > 2) ? stod(argv[2]) : 10.0;      // segundos por execucao
+    int numSementes = (argc > 3) ? stoi(argv[3]) : 10;
+    string filtro = (argc > 4) ? argv[4] : "";
+
     vector<string> arquivosSetA = {
         "A-n32-k5.vrp", "A-n33-k5.vrp", "A-n33-k6.vrp", "A-n34-k5.vrp", "A-n36-k5.vrp",
         "A-n37-k5.vrp", "A-n37-k6.vrp", "A-n38-k5.vrp", "A-n39-k5.vrp", "A-n39-k6.vrp",
@@ -19,93 +85,74 @@ int main() {
     };
 
     int kMax = 4;
-    double tMax = 10.0;      // segundos por execucao (ajuste se precisar rodar mais rapido)
-    int numSementes = 10;
     double alpha = 1.0;      // intensidade da prioridade na Versao B
     double limiteL = 100.0;  // limite T_h para contagem de pratos atrasados
 
     ofstream csvA("resultados_versao_a.csv");
     ofstream csvB("resultados_versao_b.csv");
+    ofstream csvExec("execucoes.csv");        // uma linha por (versao, instancia, semente)
+    ofstream txtSol("melhores_solucoes.txt"); // rotas das melhores solucoes, para conferencia
 
-    csvA << "instancia;custo_vmp;melhor_vns;media_vns;tempo_medio_melhor_s;atrasos_L\n";
-    csvB << "instancia;custo_B_vmp;custo_B_na_sol_A;melhor_vns_B;media_vns_B;dist_A_na_melhor_B;atrasos_L_sol_A;atrasos_L_melhor_B\n";
+    csvA << "instancia;custo_vmp;melhor_vns;media_vns;tempo_medio_melhor_s;atrasos_L;"
+            "K;rotas_vmp;rotas_melhor;rotas_max_execucoes;execucoes_acima_K;tempo_total_max_s\n";
+    csvB << "instancia;custo_B_vmp;custo_B_na_sol_A;melhor_vns_B;media_vns_B;dist_A_na_melhor_B;"
+            "atrasos_L_sol_A;atrasos_L_melhor_B;"
+            "K;rotas_vmp_B;rotas_melhor_B;rotas_max_execucoes_B;execucoes_acima_K_B;tempo_medio_melhor_B_s;tempo_total_max_B_s\n";
+    csvExec << "versao;instancia;semente;custo;tempo_melhor_s;tempo_total_s;rotas\n";
 
-    auto pesosB = calcularPesosPrioridade(Instancia{}, alpha); // placeholder, recalculado por instancia
+    csvA << fixed << setprecision(2);
+    csvB << fixed << setprecision(2);
+    csvExec << fixed << setprecision(4);
 
     for (const string& arq : arquivosSetA) {
-        Instancia I = lerInstancia(pastaSetA + arq, true);
-        pesosB = calcularPesosPrioridade(I, alpha);
+        if (!filtro.empty() && arq.find(filtro) == string::npos) {
+            continue;
+        }
 
-        // Solucao inicial VMP
+        Instancia I = lerInstancia(pastaSetA + arq, true);
+        auto pesosB = calcularPesosPrioridade(I, alpha);
+
+        // Solucoes iniciais (vizinho mais proximo). Na versao B, a solucao e dividida para usar K rotas.
         Solucao solVmpA = vizinhoMaisProximo(I, false);
         double custoVmpA = custoA(I, solVmpA);
-
         Solucao solVmpB = vizinhoMaisProximo(I, true);
         double custoVmpB = custoB(I, solVmpB, pesosB);
 
         // --- VERSAO A ---
-        double somaMelhorA = 0.0, somaTempoA = 0.0;
-        double melhorGlobalA = 1e18;
-        Solucao melhorSolGlobalA;
+        ResumoVersao RA = rodarVersao(I, VersaoProblema::A_CLASSICA, "A", kMax, tMax, numSementes, alpha, csvExec);
+        double mediaA = RA.soma / numSementes;
+        double tempoMedioA = RA.somaTempoMelhor / numSementes;
+        int atrasosSolA = contarMesasAtrasadas(I, RA.melhorSol, limiteL);
 
-        for (unsigned int semente = 1; semente <= static_cast<unsigned int>(numSementes); semente++) {
-            definirSemente(semente);
-            ResultadoVNS rA = executarVNS(I, kMax, tMax, VersaoProblema::A_CLASSICA, alpha);
-
-            string erro = verificarViabilidade(I, rA.melhorSolucao);
-            if (!erro.empty()) {
-                cerr << "[ERRO A] " << I.nome << " sem=" << semente << ": " << erro << "\n";
-            }
-
-            somaMelhorA += rA.melhorCusto;
-            somaTempoA += rA.tempoMelhorSolucao;
-            if (rA.melhorCusto < melhorGlobalA) {
-                melhorGlobalA = rA.melhorCusto;
-                melhorSolGlobalA = rA.melhorSolucao;
-            }
-        }
-        double mediaA = somaMelhorA / numSementes;
-        double tempoMedioA = somaTempoA / numSementes;
-        int atrasosSolA = contarMesasAtrasadas(I, melhorSolGlobalA, limiteL);
-
-        csvA << fixed << setprecision(2)
-             << I.nome << ";" << custoVmpA << ";" << melhorGlobalA << ";"
-             << mediaA << ";" << tempoMedioA << ";" << atrasosSolA << "\n";
+        csvA << I.nome << ";" << custoVmpA << ";" << RA.melhor << ";" << mediaA << ";"
+             << tempoMedioA << ";" << atrasosSolA << ";"
+             << I.numGarcons << ";" << contarRotasUsadas(solVmpA) << ";" << contarRotasUsadas(RA.melhorSol) << ";"
+             << RA.rotasMax << ";" << RA.execucoesAcimaK << ";" << RA.tempoTotalMax << endl;
 
         // --- VERSAO B ---
-        double somaMelhorB = 0.0;
-        double melhorGlobalB = 1e18;
-        Solucao melhorSolGlobalB;
+        ResumoVersao RB = rodarVersao(I, VersaoProblema::B_PRIORIDADE, "B", kMax, tMax, numSementes, alpha, csvExec);
+        double mediaB = RB.soma / numSementes;
+        double tempoMedioB = RB.somaTempoMelhor / numSementes;
+        double custoBnaSolA = custoB(I, RA.melhorSol, pesosB);
+        double distAnaMelhorB = custoA(I, RB.melhorSol);
+        int atrasosSolB = contarMesasAtrasadas(I, RB.melhorSol, limiteL);
 
-        for (unsigned int semente = 1; semente <= static_cast<unsigned int>(numSementes); semente++) {
-            definirSemente(semente);
-            ResultadoVNS rB = executarVNS(I, kMax, tMax, VersaoProblema::B_PRIORIDADE, alpha);
+        csvB << I.nome << ";" << custoVmpB << ";" << custoBnaSolA << ";"
+             << RB.melhor << ";" << mediaB << ";" << distAnaMelhorB << ";"
+             << atrasosSolA << ";" << atrasosSolB << ";"
+             << I.numGarcons << ";" << contarRotasUsadas(solVmpB) << ";" << contarRotasUsadas(RB.melhorSol) << ";"
+             << RB.rotasMax << ";" << RB.execucoesAcimaK << ";" << tempoMedioB << ";" << RB.tempoTotalMax << endl;
 
-            string erro = verificarViabilidade(I, rB.melhorSolucao);
-            if (!erro.empty()) {
-                cerr << "[ERRO B] " << I.nome << " sem=" << semente << ": " << erro << "\n";
-            }
+        gravarSolucao(txtSol, "A", I, RA.melhorSol);
+        gravarSolucao(txtSol, "B", I, RB.melhorSol);
+        txtSol.flush();
+        csvExec.flush();
 
-            somaMelhorB += rB.melhorCusto;
-            if (rB.melhorCusto < melhorGlobalB) {
-                melhorGlobalB = rB.melhorCusto;
-                melhorSolGlobalB = rB.melhorSolucao;
-            }
-        }
-        double mediaB = somaMelhorB / numSementes;
-        double custoBnaSolA = custoB(I, melhorSolGlobalA, pesosB);
-        double distAnaMelhorB = custoA(I, melhorSolGlobalB);
-        int atrasosSolB = contarMesasAtrasadas(I, melhorSolGlobalB, limiteL);
-
-        csvB << fixed << setprecision(2)
-             << I.nome << ";" << custoVmpB << ";" << custoBnaSolA << ";"
-             << melhorGlobalB << ";" << mediaB << ";" << distAnaMelhorB << ";"
-             << atrasosSolA << ";" << atrasosSolB << "\n";
-
-        cout << I.nome << " | A: " << melhorGlobalA << " (med " << mediaA << ")"
-             << " | B: " << melhorGlobalB << " (med " << mediaB << ")\n";
+        cout << I.nome << " (K=" << I.numGarcons << ") | A: " << RA.melhor << " (med " << mediaA << ", rotas " << contarRotasUsadas(RA.melhorSol) << ")"
+             << " | B: " << RB.melhor << " (med " << mediaB << ", rotas " << contarRotasUsadas(RB.melhorSol) << ")"
+             << " | tempo total max: " << max(RA.tempoTotalMax, RB.tempoTotalMax) << " s" << endl;
     }
 
-    cout << "Experimentos concluidos. Arquivos CSV gerados.\n";
+    cout << "Experimentos concluidos. Arquivos gerados: resultados_versao_a.csv, resultados_versao_b.csv, execucoes.csv, melhores_solucoes.txt\n";
     return 0;
 }

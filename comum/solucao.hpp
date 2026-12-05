@@ -19,6 +19,17 @@ inline int cargaRota(const Instancia& I, const vector<int>& rota) {
     return carga;
 }
 
+// Numero de rotas nao vazias (= garcons efetivamente utilizados)
+inline int contarRotasUsadas(const Solucao& s) {
+    int c = 0;
+    for (const vector<int>& rota : s.rotas) {
+        if (!rota.empty()) {
+            c++;
+        }
+    }
+    return c;
+}
+
 inline double custoRotaA(const Instancia& I, const vector<int>& rota) {
     if (rota.empty()) {
         return 0.0;
