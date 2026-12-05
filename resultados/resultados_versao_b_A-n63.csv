@@ -1,0 +1,3 @@
+instancia;custo_B_vmp;custo_B_na_sol_A;melhor_vns_B;media_vns_B;dist_A_na_melhor_B;atrasos_L_sol_A;atrasos_L_melhor_B;K;rotas_vmp_B;rotas_melhor_B;rotas_max_execucoes_B;execucoes_acima_K_B;tempo_medio_melhor_B_s;tempo_total_max_B_s
+A-n63-k9;8410.10;8841.46;6864.64;6871.08;1873.00;26;10;9;9;9;9;0;4.71;10.00
+A-n63-k10;7451.77;6428.95;4970.48;4988.24;1526.00;12;3;10;10;10;10;0;2.87;10.00

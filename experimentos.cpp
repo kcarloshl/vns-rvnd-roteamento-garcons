@@ -88,10 +88,12 @@ int main(int argc, char* argv[]) {
     double alpha = 1.0;      // intensidade da prioridade na Versao B
     double limiteL = 100.0;  // limite T_h para contagem de pratos atrasados
 
-    ofstream csvA("resultados_versao_a.csv");
-    ofstream csvB("resultados_versao_b.csv");
-    ofstream csvExec("execucoes.csv");        // uma linha por (versao, instancia, semente)
-    ofstream txtSol("melhores_solucoes.txt"); // rotas das melhores solucoes, para conferencia
+    // Com filtro, os arquivos recebem o sufixo "_<filtro>" para nao sobrescrever o experimento completo.
+    string sufixo = filtro.empty() ? "" : "_" + filtro;
+    ofstream csvA("resultados_versao_a" + sufixo + ".csv");
+    ofstream csvB("resultados_versao_b" + sufixo + ".csv");
+    ofstream csvExec("execucoes" + sufixo + ".csv");        // uma linha por (versao, instancia, semente)
+    ofstream txtSol("melhores_solucoes" + sufixo + ".txt"); // rotas das melhores solucoes, para conferencia
 
     csvA << "instancia;custo_vmp;melhor_vns;media_vns;tempo_medio_melhor_s;atrasos_L;"
             "K;rotas_vmp;rotas_melhor;rotas_max_execucoes;execucoes_acima_K;tempo_total_max_s\n";

@@ -98,11 +98,34 @@ inline double custoB(const Instancia& I, const Solucao& s, const vector<double>&
     return total;
 }
 
-inline double avaliarCusto(const Instancia& I, const Solucao& s, VersaoProblema versao, const vector<double>& pesos) {
-    if (versao == VersaoProblema::A_CLASSICA) {
-        return custoA(I, s);
+// Penalidade para solucoes com mais de K rotas (mais garcons do que a frota disponivel).
+// Enquanto houver rotas em excesso, o custo cresce com o excesso (PENALIDADE_ROTA) e com a carga da rota
+// mais leve (PENALIDADE_CARGA), o que guia a busca a esvaziar a rota mais leve ate caber em K rotas.
+// Quando a solucao respeita K, a penalidade e zero e o custo e o da versao A ou B.
+constexpr double PENALIDADE_ROTA = 1e6;
+constexpr double PENALIDADE_CARGA = 1e3;
+
+inline double penalidadeRotas(const Instancia& I, const Solucao& s) {
+    if (I.numGarcons <= 0) {
+        return 0.0;
     }
-    return custoB(I, s, pesos);
+    int usadas = 0;
+    int menorCarga = 1 << 30;
+    for (const vector<int>& rota : s.rotas) {
+        if (!rota.empty()) {
+            usadas++;
+            menorCarga = min(menorCarga, cargaRota(I, rota));
+        }
+    }
+    if (usadas <= I.numGarcons) {
+        return 0.0;
+    }
+    return PENALIDADE_ROTA * (usadas - I.numGarcons) + PENALIDADE_CARGA * menorCarga;
+}
+
+inline double avaliarCusto(const Instancia& I, const Solucao& s, VersaoProblema versao, const vector<double>& pesos) {
+    double base = (versao == VersaoProblema::A_CLASSICA) ? custoA(I, s) : custoB(I, s, pesos);
+    return base + penalidadeRotas(I, s);
 }
 
 // Conta quantas mesas tiveram tempo de entrega T_h estritamente maior que o limite L
