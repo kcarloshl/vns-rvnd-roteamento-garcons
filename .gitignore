@@ -1,0 +1,45 @@
+# --- Executáveis e arquivos de compilação (C++) ---
+*.exe
+*.o
+*.obj
+*.out
+*.a
+*.so
+*.dll
+*.dSYM/
+experimentos
+build/
+bin/
+
+# --- Saídas geradas ao rodar na raiz do projeto ---
+# (copie os arquivos finais que quiser versionar para a pasta resultados/)
+/resultados_versao_a*.csv
+/resultados_versao_b*.csv
+/execucoes*.csv
+/melhores_solucoes*.txt
+/tabela1_linhas.tex
+/tabela2_linhas.tex
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# --- LaTeX (caso o artigo seja incluído) ---
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# --- Editores e sistema ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
